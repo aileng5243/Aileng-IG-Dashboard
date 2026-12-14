@@ -1,0 +1,27 @@
+name: Keep Supabase Awake
+
+# Supabase 免费版 7 天没动静就会暂停。这个每天轻轻碰一下数据库,让它保持活跃。
+on:
+  schedule:
+    # 每天 09:00 大马时间(UTC 01:00)
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" \
+            "${SUPABASE_URL%/}/rest/v1/competitors?select=username&limit=1" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY")
+          echo "Supabase responded: $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::Supabase not reachable (HTTP $code). If 000, the project is probably paused — restore it at supabase.com."
+            exit 1
+          fi
