@@ -41,8 +41,10 @@ def run(inp, label):
         log = urllib.request.urlopen(f"https://api.apify.com/v2/actor-runs/{rid}/log?token={T}").read().decode()
         print("LOG TAIL:\n", log[-2500:])
 
-run({"operation": "userProfiles", "urls": ["https://xhslink.com/m/3vRLHWsA8T2"],
+try:
+  run({"operation": "userProfiles", "urls": [{"url": "https://xhslink.com/m/3vRLHWsA8T2"}],
      "maxItems": 15, "includeUserNotes": True, "includeDescription": True, "includeMedia": True},
     "profile test")
-run({"operation": "noteDetails", "urls": ["http://xhslink.com/o/AtU4S6ZL51V", "http://xhslink.com/o/2lMvbJSJwsk"],
+except Exception as e: print("profile test failed", e)
+run({"operation": "noteDetails", "urls": [{"url": "http://xhslink.com/o/AtU4S6ZL51V"}, {"url": "http://xhslink.com/o/2lMvbJSJwsk"}],
      "maxItems": 2, "includeDescription": True, "includeMedia": True}, "note test")
