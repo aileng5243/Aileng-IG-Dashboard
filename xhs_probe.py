@@ -15,7 +15,7 @@ def req(url, data=None, method="GET"):
 
 def run(inp, label):
     print(f"\n===== {label}")
-    d = req(f"https://api.apify.com/v2/acts/{ACT}/runs?token={T}", inp, "POST")["data"]
+    d = req(f"https://api.apify.com/v2/acts/{ACT}/runs?token={T}&memory=4096", inp, "POST")["data"]
     rid = d["id"]
     for _ in range(60):
         time.sleep(15)
