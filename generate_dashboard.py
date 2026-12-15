@@ -27,7 +27,7 @@ SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")  # public key, baked
 # Falls back to sensible defaults so the page still builds before they're set.
 BRAND = os.environ.get("BRAND") or "爆款雷达"
 SYNC_DAY = os.environ.get("SYNC_DAY") or "每周"
-TRACKER_LABEL = {"IG": BRAND + " 竞对"}
+TRACKER_LABEL = {"IG": BRAND + " 竞对", "XHS": "小红书"}
 STATUSES = ["未处理", "拍摄中", "已处理", "跳过"]
 
 # comment-bait CTA patterns — require an explicit gated keyword:
@@ -99,6 +99,20 @@ def fetch_active_handles(key):
                         for r in rows if r.get("active")) if h}
 
 
+def _load_xhs_profiles():
+    """小红书 competitor name -> profile link (from xhs/xhs_notes.json)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "xhs", "xhs_notes.json")
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        return {}
+    return {c["name"]: "https://www.xiaohongshu.com/user/profile/" + c["uid"]
+            for c in data.get("competitors", []) if c.get("uid")}
+
+
+XHS_PROFILES = _load_xhs_profiles()
+
+
 def normalize(r):
     post_id = str(r.get("post_id") or "").strip()
     if not post_id:
@@ -124,6 +138,9 @@ def normalize(r):
         "followers": r.get("followers") or 0,
         "date": r.get("post_date") or "",
         "url": r.get("post_url") or f"https://www.instagram.com/p/{post_id}/",
+        "plat": "xhs" if r.get("tracker") == "XHS" else "ig",
+        "purl": XHS_PROFILES.get(r.get("competitor") or "", "") if r.get("tracker") == "XHS"
+                else f"https://www.instagram.com/{r.get('competitor') or ''}/",
         "video": bool(r.get("is_video")) or (r.get("post_type") in ("Video", "Reel")) or bool(r.get("video_url")),
         "ratio": 0,
         "score": float(r.get("viral_score") or 0),
@@ -251,6 +268,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
   .embed { position: relative; width: 100%; aspect-ratio: 4/5; background: #080b10; }
   .embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .embed .xhs { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; font-size: 17px; font-weight: 600; line-height: 1.5; color: #fff;
+    background: linear-gradient(160deg, #ff2442 0%, #b3122b 100%); text-decoration: none; z-index: 1; }
+  .embed .xhs::after { content: '打开小红书 ↗'; position: absolute; bottom: 14px; font-size: 12px; font-weight: 500; opacity: .85; }
   .embed .ph { position: absolute; inset: 0; display: grid; place-items: center;
     background: linear-gradient(110deg, #0b0e15 8%, #121826 18%, #0b0e15 33%);
     background-size: 200% 100%; animation: shimmer 1.5s linear infinite; }
@@ -409,6 +430,7 @@ const fmt = n => n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e3 ? (n/1e3).toFixed(
 const getKey = () => ANON;  // anon key is baked in — safe, can only change status
 const I = n => '<svg class="ic"><use href="#i-' + n + '"/></svg>';
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const firstLine = c => ((c || '').split('\\n').map(l => l.trim()).filter(Boolean)[0] || '(无文案)');
 const byRec = {}; DATA.forEach(d => byRec[d.id] = d);
 const TRENDS = __TRENDS__;
 DATA.forEach(d => {
@@ -483,7 +505,15 @@ const io = new IntersectionObserver(entries => {
   entries.forEach(e => {
     if (e.isIntersecting) {
       const el = e.target, pid = el.dataset.pid;
-      if (!el.querySelector('iframe')) {
+      if (el.dataset.plat === 'xhs') {
+        // 小红书 has no public embed: show the note title, link opens the note
+        if (!el.querySelector('.xhs')) {
+          const a = document.createElement('a');
+          a.className = 'xhs'; a.href = el.dataset.url; a.target = '_blank';
+          a.textContent = el.dataset.title || '打开小红书笔记';
+          el.appendChild(a);
+        }
+      } else if (!el.querySelector('iframe')) {
         const f = document.createElement('iframe');
         f.src = 'https://www.instagram.com/p/' + pid + '/embed/';
         f.loading = 'lazy'; f.allow = 'autoplay; encrypted-media';
@@ -534,11 +564,11 @@ function card(d, idx) {
   const hook = lines[0] || '';
   const tr = (d.transcript && d.transcript !== '(转录失败)' && d.transcript !== '(无口播内容)') ? d.transcript : '';
   el.innerHTML = `
-    <div class="embed" data-pid="${d.id}"><div class="ph"><svg class="ic"><use href="#i-${typeIcon}"/></svg></div></div>
+    <div class="embed" data-pid="${d.id}" data-plat="${d.plat || 'ig'}" data-url="${esc(d.url)}" data-title="${esc(firstLine(d.caption))}"><div class="ph"><svg class="ic"><use href="#i-${typeIcon}"/></svg></div></div>
     <div class="meta">
       <div class="row1">
         <span class="handle" title="拖到上方 tab 即可归类">${I('grip')}</span>
-        <a class="who" href="https://www.instagram.com/${d.competitor}/" target="_blank">@${d.competitor}</a>
+        <a class="who" href="${d.purl || d.url}" target="_blank">@${esc(d.competitor)}</a>
         <span class="badge">${d.type || '-'}</span>
         ${days !== null && days <= 7 ? '<span class="badge bnew">' + I('star') + '新帖</span>' : ''}
         ${horse ? '<span class="badge bhorse">' + I('zap') + '黑马</span>' : ''}
@@ -1054,7 +1084,7 @@ function renderWork() {
   if (!shoot.length) sl.innerHTML = '<div class="none">队列是空的 — Marketer 去爆款雷达挑几条拖进「拍摄中」</div>';
   shoot.forEach(d => {
     const r = document.createElement('div'); r.className = 'row';
-    r.innerHTML = '<a class="who2" href="https://www.instagram.com/' + d.competitor + '/" target="_blank">@' + esc(d.competitor) + '</a>'
+    r.innerHTML = '<a class="who2" href="' + (d.purl || d.url) + '" target="_blank">@' + esc(d.competitor) + '</a>'
       + ((d.x || 0) >= 2 ? '<span class="xb">×' + d.x + '</span>' : '')
       + '<span class="hookline">' + esc(firstLine(d.caption)) + '</span>'
       + '<a class="pill" href="' + d.url + '" target="_blank">' + I('ext') + '原帖</a>'
@@ -1072,7 +1102,7 @@ function renderWork() {
   picks.forEach(d => {
     const r = document.createElement('div'); r.className = 'row';
     r.innerHTML = '<span class="xb">×' + d.x + '</span>'
-      + '<a class="who2" href="https://www.instagram.com/' + d.competitor + '/" target="_blank">@' + esc(d.competitor) + '</a>'
+      + '<a class="who2" href="' + (d.purl || d.url) + '" target="_blank">@' + esc(d.competitor) + '</a>'
       + '<span class="hookline">' + esc(firstLine(d.caption))
       + '<small>🔥' + d.score + ' · ER ' + d.er + '% · 💬' + fmt(d.comments) + '</small></span>'
       + '<a class="pill" href="' + d.url + '" target="_blank">' + I('ext') + '原帖</a>'
@@ -1158,9 +1188,10 @@ def main():
     # later brings the whole history with it.
     active = fetch_active_handles(svc)
     if active is not None:
-        kept = [p for p in unique if _handle(p["competitor"]) in active]
+        kept = [p for p in unique
+                if p.get("plat") == "xhs" or _handle(p["competitor"]) in active]
         dropped = sorted({p["competitor"] for p in unique
-                          if _handle(p["competitor"]) not in active})
+                          if p.get("plat") != "xhs" and _handle(p["competitor"]) not in active})
         if kept:
             if dropped:
                 print("  hidden (active not ticked): " + ", ".join(dropped))

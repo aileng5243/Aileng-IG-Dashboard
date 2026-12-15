@@ -1,0 +1,63 @@
+name: 小红书 Import
+
+# 小红书挡住了免费的自动抓取,所以笔记由 Claude 从你已登录的 Chrome 读出来,
+# 存在 xhs/xhs_notes.json。这个文件一更新,就自动:导入 → AI 拆解 → 我的稿 → 更新网页。
+on:
+  push:
+    branches: [main]
+    paths: ["xhs/xhs_notes.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Import 小红书 notes
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python xhs/import_xhs.py
+      - name: AI 拆解
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          NICHE: ${{ vars.NICHE }}
+        run: python analyze_posts.py
+      - name: 我的稿
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          NICHE: ${{ vars.NICHE }}
+        run: python rewrite_posts.py
+      - name: Generate dashboard
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          BRAND: ${{ vars.BRAND }}
+          SYNC_DAY: ${{ vars.SYNC_DAY }}
+        run: python generate_dashboard.py
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/
+          if git diff --cached --quiet; then
+            echo "No changes."
+          else
+            git commit -m "Update dashboard [skip ci]"
+            git pull --rebase
+            git push
+          fi
